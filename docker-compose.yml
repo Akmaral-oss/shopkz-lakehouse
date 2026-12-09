@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:16
+    environment: {POSTGRES_USER: shop, POSTGRES_PASSWORD: shop, POSTGRES_DB: shop}
+    ports: ["127.0.0.1:15432:5432"]
+    volumes: ["./sql/postgres:/docker-entrypoint-initdb.d"]
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment: {MINIO_ROOT_USER: minio, MINIO_ROOT_PASSWORD: minio12345}
+    ports: ["9000:9000", "9001:9001"]
+
+  minio-init:
+    image: minio/mc
+    depends_on: [minio]
+    entrypoint: >
+      /bin/sh -c "sleep 3;
+      mc alias set local http://minio:9000 minio minio12345;
+      mc mb -p local/raw local/bronze local/warehouse local/quarantine local/checkpoints"
+
+  iceberg-rest:
+    image: apache/iceberg-rest-fixture
+    environment:
+      AWS_ACCESS_KEY_ID: minio
+      AWS_SECRET_ACCESS_KEY: minio12345
+      AWS_REGION: us-east-1
+      CATALOG_WAREHOUSE: s3://warehouse/
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://minio:9000
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+    ports: ["8181:8181"]
+    depends_on: [minio]
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    environment: {CLICKHOUSE_USER: shop, CLICKHOUSE_PASSWORD: shop}
+    ports: ["8123:8123"]
+    volumes: ["./sql/clickhouse:/docker-entrypoint-initdb.d"]
+
+  kafka:
+    image: apache/kafka:3.9.0
+    ports: ["9092:9092"]
